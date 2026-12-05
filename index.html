@@ -600,12 +600,13 @@ footer .r a:hover{color:var(--gold-1)}
   .room-hud .hd-eyebrow{display:none}
   .room-hud .hd-tip{font-size:.56rem;letter-spacing:.02em;line-height:1.6;max-width:62vw;color:rgba(185,175,154,.62)}
   .room-hud .hd-x{padding:.42rem .78rem;font-size:.6rem;letter-spacing:.14em}
-  .room-hud .hd-bottom{padding:12px 14px 18px}
-  .room-hud .hd-prog{min-width:0;gap:.5rem;font-size:.56rem;letter-spacing:.2em}
-  .room-hud .hd-prog .bar{width:26vw}
+  .room-hud .hd-bottom{padding:12px 14px 18px;justify-content:flex-end}
+  .room-hud .hd-prog{display:none}
+  .room-hud .pads{display:none}
   .room-hud .pad{width:52px;height:52px;font-size:.6rem}
   .room-reticle{width:32px;height:32px;margin:-16px 0 0 -16px}
   .room-reticle.on{opacity:.6}
+  .room-stage::before{display:none}
   .room-hud .hd-tip{max-width:64vw}
   .portal{padding:2rem 0 4.5rem}
   .portal-row{flex-direction:column;gap:.4rem}
@@ -613,6 +614,11 @@ footer .r a:hover{color:var(--gold-1)}
   .portal-btn .pb-hint{font-size:.6rem;letter-spacing:.2em;gap:.5rem;white-space:nowrap}
   .portal-btn .pb-hint i{width:26px}
   .gold-portal .pb-title{font-size:clamp(2.4rem,11.5vw,3.9rem)}
+}
+/* 触屏设备：走廊固定机位，隐藏前后行走按钮与进度条（横屏窄宽也生效） */
+@media (pointer:coarse){
+  .room-hud .pads{display:none}
+  .room-hud .hd-prog{display:none}
 }
 @media (max-width:820px){
   .menu{display:none}
@@ -915,7 +921,7 @@ footer .r a:hover{color:var(--gold-1)}
   var W = window, D = document;
   var reduce = W.matchMedia && W.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var coarse = W.matchMedia && W.matchMedia("(pointer: coarse)").matches;
-  var DPR = Math.min(W.devicePixelRatio || 1, 2);
+  var DPR = Math.min(W.devicePixelRatio || 1, coarse ? 1.5 : 2);
 
   /* =========================================================
      1. 作品数据 —— 以后更新只改这一段
@@ -1505,12 +1511,16 @@ footer .r a:hover{color:var(--gold-1)}
   var bobT = 0, bobY = 0, bobRoll = 0, bobRun = 0;
   var LIMP = 56;            // 俯仰上限（度）；偏航不设限，可 360 转
   var camZ = ZTOP, tgtZ = ZTOP, camX = 0, tgtX = 0, yaw = 0, tgtYaw = 0, pit = 0, tgtPit = 0;
+  /* 手机端：固定横屏机位，不前后走动、不上下俯仰，只左右滑动转头看展板 */
+  var IS_MOBILE = coarse || W.innerWidth < 820;
+  var MOBILE_Z = -1700, MOBILE_YAW = 78;
   var roomOpen = false, roomRAF = 0, lastT = 0, keys = {};
   var locked = false,
   freezeView = false, skipClickT = 0, hasMouse = false, lastMX = 0, lastMY = 0, lastInputAt = 0;
   var edgeX = 0, edgeY = 0;   // 未锁定时鼠标贴边缘的持续转向
   var touchDrag = {on: false, x: 0, y: 0, mv: 0};
   var skipClick = false;
+  var downPos = null;
 
   function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
 
@@ -1573,9 +1583,11 @@ footer .r a:hover{color:var(--gold-1)}
         '<img src="assets/covers/' + COVERS[i] + '.jpg' + VER + '" alt="" width="300" height="400" draggable="false">'
         + '<span class="pno">' + ("0" + (i + 1)).slice(-2) + '</span>'
         + '<span class="pgo">打开作品 ↗</span>');
-      mkPlane("plane spot", 300, 236, side ? (RW / 2 - 10) : -(RW / 2 - 10), -RH / 2 + 124, pz, rot);
-      mkPlane("plane plate", 132, 26, px, py + 222, pz, rot,
-        '<i>NO.' + ("0" + (i + 1)).slice(-2) + " · 作品</i>");
+      if (!IS_MOBILE){
+        mkPlane("plane spot", 300, 236, side ? (RW / 2 - 10) : -(RW / 2 - 10), -RH / 2 + 124, pz, rot);
+        mkPlane("plane plate", 132, 26, px, py + 222, pz, rot,
+          '<i>NO.' + ("0" + (i + 1)).slice(-2) + " · 作品</i>");
+      }
       pnl.setAttribute("data-id", AWEME[i] || "");
       pnl.setAttribute("data-title", WORKS[i] ? WORKS[i].t : "");
     }
@@ -1600,27 +1612,33 @@ footer .r a:hover{color:var(--gold-1)}
   }
 
   function stepCam(dt){
-    var sp = keys.shift ? 1120 : 640;
-    var fwd = 0, side = 0;
-    if (keys.w || keys.arrowup) fwd += 1;
-    if (keys.s || keys.arrowdown) fwd -= 1;
-    if (keys.a || keys.arrowleft) side -= 1;
-    if (keys.d || keys.arrowright) side += 1;
-    var sy = Math.sin(yaw * Math.PI / 180), cy = Math.cos(yaw * Math.PI / 180);
-    if (fwd){
-      tgtZ -= cy * sp * dt * fwd;
-      tgtX += sy * sp * dt * fwd;
+    if (IS_MOBILE){
+      /* 固定机位：锁死位置与俯仰，只允许左右转头 */
+      tgtZ = MOBILE_Z; tgtX = 0; tgtPit = 0;
+      tgtYaw = clamp(tgtYaw, -MOBILE_YAW, MOBILE_YAW);
+    } else {
+      var sp = keys.shift ? 1120 : 640;
+      var fwd = 0, side = 0;
+      if (keys.w || keys.arrowup) fwd += 1;
+      if (keys.s || keys.arrowdown) fwd -= 1;
+      if (keys.a || keys.arrowleft) side -= 1;
+      if (keys.d || keys.arrowright) side += 1;
+      var sy = Math.sin(yaw * Math.PI / 180), cy = Math.cos(yaw * Math.PI / 180);
+      if (fwd){
+        tgtZ -= cy * sp * dt * fwd;
+        tgtX += sy * sp * dt * fwd;
+      }
+      if (side){
+        tgtX += cy * sp * .7 * dt * side;
+        tgtZ += sy * sp * .7 * dt * side;
+      }
+      if (!locked && roomOpen && (edgeX || edgeY)){
+        tgtYaw += edgeX * 300 * dt;
+        tgtPit = clamp(tgtPit - edgeY * 210 * dt, -LIMP, LIMP);
+      }
+      tgtX = clamp(tgtX, -XLIM, XLIM);
+      tgtZ = clamp(tgtZ, ZMIN, ZTOP);
     }
-    if (side){
-      tgtX += cy * sp * .7 * dt * side;
-      tgtZ += sy * sp * .7 * dt * side;
-    }
-    if (!locked && roomOpen && (edgeX || edgeY)){
-      tgtYaw += edgeX * 300 * dt;
-      tgtPit = clamp(tgtPit - edgeY * 210 * dt, -LIMP, LIMP);
-    }
-    tgtX = clamp(tgtX, -XLIM, XLIM);
-    tgtZ = clamp(tgtZ, ZMIN, ZTOP);
 
     var k1 = Math.min(1, dt * 9), k2 = Math.min(1, dt * 7);
     camZ += (tgtZ - camZ) * k1;
@@ -1715,8 +1733,8 @@ footer .r a:hover{color:var(--gold-1)}
     camApply();
     if (roomOpen) aimCenter();
     var rcn = (roomLoop.n = (roomLoop.n || 0) + 1);
-    if (rcn % 9 === 0) reticleCheck();
-    if (rcn % 12 === 0) anchorReticle();
+    if (!IS_MOBILE && rcn % 9 === 0) reticleCheck();
+    if (!IS_MOBILE && rcn % 12 === 0) anchorReticle();
     roomRAF = requestAnimationFrame(roomLoop);
   }
 
@@ -1734,7 +1752,7 @@ footer .r a:hover{color:var(--gold-1)}
     roomEl.setAttribute("aria-hidden", "false");
     D.body.style.overflow = "hidden";
     pagePaused = true;
-    camZ = tgtZ = ZTOP;
+    camZ = tgtZ = IS_MOBILE ? MOBILE_Z : ZTOP;
     camX = tgtX = 0;
     yaw = tgtYaw = 0;
     pit = tgtPit = 0;
@@ -1745,11 +1763,11 @@ footer .r a:hover{color:var(--gold-1)}
     fovFit();
     camApply();
     aimCenter();
-    if (reticle){ reticle.classList.add("on"); reticle.classList.remove("hot"); }
+    if (reticle && !IS_MOBILE){ reticle.classList.add("on"); reticle.classList.remove("hot"); }
     if (roomTip) roomTip.classList.remove("out");
-    requestLock();
+    if (!IS_MOBILE) requestLock();
     lastInputAt = performance.now();
-    setTimeout(function(){ tgtZ = ZWALK; }, 60);
+    if (!IS_MOBILE) setTimeout(function(){ tgtZ = ZWALK; }, 60);
     setTimeout(hideTip, 5600);
     lastT = 0;
     roomRAF = requestAnimationFrame(roomLoop);
@@ -1945,8 +1963,8 @@ footer .r a:hover{color:var(--gold-1)}
   });
   if (roomExit) roomExit.addEventListener("click", closeRoom);
 
-  if (roomTip && W.matchMedia && W.matchMedia("(pointer:coarse)").matches){
-    roomTip.textContent = "拖动屏幕可转整圈 · 准星对准作品点屏幕打开 · 下方按钮行走";
+  if (roomTip && IS_MOBILE){
+    roomTip.textContent = "左右滑动浏览两侧作品 · 点展板即可打开";
   }
 
   D.addEventListener("pointerlockchange", function(){
@@ -1959,6 +1977,7 @@ footer .r a:hover{color:var(--gold-1)}
     if (!roomOpen) return;
     var t = e.target;
     if (t && t.closest && t.closest(".room-hud")) return;
+    downPos = {x:e.clientX, y:e.clientY, t:performance.now()};
     if (!locked && hadLock && roomStage && roomStage.requestPointerLock){
       lockBackAt = performance.now(); suppressClick = true; requestLock(); return;
     }
@@ -1966,6 +1985,7 @@ footer .r a:hover{color:var(--gold-1)}
   });
   D.addEventListener("mouseup", function(){ freezeView = false; });
   D.addEventListener("contextmenu", function(e){ if (roomOpen) e.preventDefault(); });
+  D.addEventListener("pointerdown", function(e){ if (roomOpen) downPos = {x:e.clientX, y:e.clientY, t:performance.now()}; });
   D.addEventListener("dragstart", function(e){ if (roomOpen) e.preventDefault(); });
   D.addEventListener("keydown", function(e){
     if (!roomOpen) return;
@@ -2019,9 +2039,15 @@ footer .r a:hover{color:var(--gold-1)}
       if (!touchDrag.on) return;
       var dx = e.clientX - touchDrag.x, dy = e.clientY - touchDrag.y;
       touchDrag.x = e.clientX; touchDrag.y = e.clientY;
-      touchDrag.mv += Math.abs(dx) + Math.abs(dy);
-      tgtYaw += dx * .26;
-      tgtPit = clamp(tgtPit - dy * .22, -LIMP, LIMP);
+      if (IS_MOBILE){
+        /* 手机端只左右滑动转头，上下拖动不改变俯仰 */
+        touchDrag.mv += Math.abs(dx);
+        tgtYaw += dx * .22;
+      } else {
+        touchDrag.mv += Math.abs(dx) + Math.abs(dy);
+        tgtYaw += dx * .26;
+        tgtPit = clamp(tgtPit - dy * .22, -LIMP, LIMP);
+      }
       lastInputAt = performance.now();
       hideTip();
     });
@@ -2044,6 +2070,11 @@ footer .r a:hover{color:var(--gold-1)}
   D.addEventListener("click", function(e){
     if (!roomOpen) return;
     if (performance.now() - openAt < 800) return;   /* 吞掉"点进入按钮"冒泡上来的这一下 */
+    if (downPos){
+      var ddx = e.clientX - downPos.x, ddy = e.clientY - downPos.y;
+      downPos = null;
+      if (Math.hypot(ddx, ddy) > 10) return;   /* 拖动滑动不算点击，避免左右滑时误开作品 */
+    }
     if (skipClick){ skipClick = false; return; }
     if (suppressClick && performance.now() - lockBackAt < 900){ suppressClick = false; return; }
     var tn = performance.now();
