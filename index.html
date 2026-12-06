@@ -405,13 +405,7 @@ header{transition:opacity .5s,transform .6s var(--e-out),filter .5s,background .
     radial-gradient(92% 66% at 50% 0%,rgba(244,220,162,.08),transparent 66%),
     radial-gradient(130% 95% at 50% 42%,#100C08,#070504 72%,#050403)}
 .world{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
-/* 竖握手机：舞台旋转 90° 呈现横屏构图（JS 按方向加 .rotated） */
-@media (orientation:portrait){
-  .room.rotated .room-stage{
-    width:100vh;height:100vw;top:50%;left:50%;
-    transform:translate(-50%,-50%) rotate(90deg);
-  }
-}
+/* 竖握手机：舞台按 16:9 横屏比例居中（信箱式），尺寸由 JS 内联，不做 90° 旋转以兼容 WebView */
 .world > *{position:absolute;left:0;top:0;transform-origin:50% 50%;backface-visibility:hidden}
 .floor{background:
   repeating-linear-gradient(90deg,rgba(244,220,162,.34) 0 2px,transparent 2px 260px),
@@ -626,8 +620,10 @@ footer .r a:hover{color:var(--gold-1)}
 @media (pointer:coarse){
   .room-hud .pads{display:none}
   .room-hud .hd-prog{display:none}
-  /* 移动端禁用渐变文字的位移动画与投影合成层，避免 WebView 文字重影错位 */
-  .gold-portal .pb-title{animation:none;background-position:0 34%;filter:none}
+  /* 移动端放弃 background-clip:text 渐变裁切，改纯色金文字，规避 WebView 白影重影 */
+  .portal-btn .pb-title,.gold-portal .pb-title{
+    background:none;background-size:auto;-webkit-background-clip:border-box;background-clip:border-box;
+    animation:none;filter:none;color:#EFC97A;-webkit-text-fill-color:#EFC97A}
   .hero h1 span{animation:none;background-position:50% 50%}
 }
 @media (max-width:820px){
@@ -1617,16 +1613,26 @@ footer .r a:hover{color:var(--gold-1)}
     roomStage.style.perspective = Math.round(p) + "px";
   }
 
-  /* 竖握手机：把走廊舞台旋转 90°，始终呈现横屏构图 */
-  function syncRotate(){
-    if (!roomEl) return false;
-    var need = IS_MOBILE && (W.innerWidth < W.innerHeight);
-    roomEl.classList.toggle("rotated", need);
-    if (IS_MOBILE && roomTip){
-      roomTip.textContent = need ? "上下滑动浏览两侧作品 · 点展板即可打开"
-                                : "左右滑动浏览两侧作品 · 点展板即可打开";
+  /* 竖握手机：舞台按 16:9 横屏比例居中成横条（信箱式），不旋转 DOM，兼容 WebView */
+  function fitStage(){
+    if (!roomStage) return;
+    var vw = W.innerWidth, vh = W.innerHeight;
+    if (IS_MOBILE && vw < vh){
+      var sw = vw, sh = sw * 9 / 16;
+      if (sh > vh * 0.72){ sh = vh * 0.72; sw = sh * 16 / 9; }
+      roomStage.style.width = sw + "px";
+      roomStage.style.height = sh + "px";
+      roomStage.style.left = "50%";
+      roomStage.style.top = "50%";
+      roomStage.style.transform = "translate(-50%,-50%)";
+    } else {
+      roomStage.style.width = ""; roomStage.style.height = "";
+      roomStage.style.left = ""; roomStage.style.top = "";
+      roomStage.style.transform = "";
     }
-    return need;
+    if (IS_MOBILE && roomTip){
+      roomTip.textContent = "左右滑动浏览两侧作品 · 点展板即可打开";
+    }
   }
 
   function camApply(){
@@ -1784,7 +1790,7 @@ footer .r a:hover{color:var(--gold-1)}
     hasMouse = false;
     hadLock = false;
     suppressClick = false;
-    syncRotate();
+    fitStage();
     fovFit();
     camApply();
     aimCenter();
@@ -2065,15 +2071,9 @@ footer .r a:hover{color:var(--gold-1)}
       var dx = e.clientX - touchDrag.x, dy = e.clientY - touchDrag.y;
       touchDrag.x = e.clientX; touchDrag.y = e.clientY;
       if (IS_MOBILE){
-        /* 手机端只左右转头；竖屏旋转后用纵向滑动对应画面左右 */
-        var rotated = roomEl && roomEl.classList.contains("rotated");
-        if (rotated){
-          touchDrag.mv += Math.abs(dy);
-          tgtYaw += dy * .22;
-        } else {
-          touchDrag.mv += Math.abs(dx);
-          tgtYaw += dx * .22;
-        }
+        /* 手机端只左右滑动转头，上下拖动不改变俯仰 */
+        touchDrag.mv += Math.abs(dx);
+        tgtYaw += dx * .22;
       } else {
         touchDrag.mv += Math.abs(dx) + Math.abs(dy);
         tgtYaw += dx * .26;
@@ -2130,10 +2130,10 @@ footer .r a:hover{color:var(--gold-1)}
   });
 
   if (typeof ResizeObserver === "function" && roomStage){
-    new ResizeObserver(function(){ if (roomOpen){ syncRotate(); fovFit(); camApply(); } }).observe(roomStage);
+    new ResizeObserver(function(){ if (roomOpen){ fitStage(); fovFit(); camApply(); } }).observe(roomStage);
   }
   W.addEventListener("orientationchange", function(){
-    setTimeout(function(){ if (roomOpen){ syncRotate(); fovFit(); camApply(); } }, 120);
+    setTimeout(function(){ if (roomOpen){ fitStage(); fovFit(); camApply(); } }, 120);
   });
 
   /* 卡面懒加载失败兜底 */
